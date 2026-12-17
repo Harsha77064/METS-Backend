@@ -11,9 +11,10 @@ from ..audit import audit, notify
 from ..errors import ApiError, not_found
 from ..models import AttendanceException, AuditLog, AuthSession, DeductionPolicy, Employee, Holiday, IncentiveRule, LeaveRequest, \
     PayrollLine, PayrollRecommendation, SalaryComponent, SalaryStructure, TargetAssignment, Team, Visit
-from ..schemas import DecisionIn, DeductionPolicyIn, EmployeeCreate, EmployeeUpdate, HolidayIn, IncentiveRuleIn, \
+from ..schemas import BroadcastIn, DecisionIn, DeductionPolicyIn, EmployeeCreate, EmployeeUpdate, HolidayIn, IncentiveRuleIn, \
     PasswordResetIn, PayrollAdjustIn, PayrollHoldIn, PayrollPayIn, SalaryComponentIn, SalaryStructureIn, TargetIn, \
     TargetUpdate, TeamCreate, TeamUpdate
+from ..config import settings
 from ..security import DB, AdminUser, hash_password, require_roles
 from ..serializers import attendance_day, employee_admin, employee_brief, payroll_line, visit as visit_json
 from ..services import attendance as att
@@ -357,7 +358,7 @@ def live_all(db: DB):
 @router.get("/visits")
 def list_visits(request: Request, user: AdminUser, db: DB, status: str | None = None, team_id: int | None = None,
                 employee_id: int | None = None, from_: date | None = Query(None, alias="from"), to: date | None = None,
-                limit: int = Query(200, ge=1, le=500)):
+                limit: int = Query(200, ge=1, le=2000)):
     """Statuses: pending, escalated (flagged and sent to Admin), correction, approved, rejected."""
     q = select(Visit).join(Visit.employee).where(Visit.status != "draft")
     if status:
@@ -552,6 +553,46 @@ def record_payment(line_id: int, body: PayrollPayIn, user: AdminUser, db: DB):
     line.status, line.payment_ref, line.paid_on = "paid", body.payment_ref, body.paid_on or today_local()
     notify(db, line.employee_id, f"Salary for {line.period} credited", None, "payslip", line.period)
     return _done(db, user, line, "pay", payment_ref=body.payment_ref)
+
+
+# ---------------------------------------------------------------- settings
+
+
+@router.get("/settings")
+def server_settings():
+    """Read-only: the rules this server enforces. They are changed in the backend's .env file."""
+    return {
+        "timezone": settings.timezone,
+        "face_provider": settings.face_provider,
+        "gps_max_age_seconds": settings.gps_max_age_seconds,
+        "gps_max_accuracy_m": settings.gps_max_accuracy_m,
+        "visit_location_max_age_minutes": settings.visit_location_max_age_minutes,
+        "live_stale_minutes": settings.live_stale_minutes,
+        "max_upload_mb": settings.max_upload_mb,
+        "max_visit_photos": settings.max_visit_photos,
+        "access_token_minutes": settings.access_token_minutes,
+        "refresh_token_days": settings.refresh_token_days,
+        "photo_link_minutes": settings.file_url_minutes,
+    }
+
+
+# ---------------------------------------------------------------- announcements
+
+
+@router.post("/notifications/broadcast", status_code=201)
+def broadcast(body: BroadcastIn, user: AdminUser, db: DB):
+    """Send an announcement to every active employee, or to one team."""
+    q = select(Employee).where(Employee.status == "active", Employee.role != "admin")
+    if body.team_id is not None:
+        team = _get(db, Team, body.team_id, "Team")
+        q = q.where(Employee.id.in_([m.id for m in team_members(db, team)] + ([team.lead_id] if team.lead_id else [])))
+    recipients = list(db.scalars(q))
+    for e in recipients:
+        notify(db, e.id, body.title, body.body, "announcement", None)
+    audit(db, user, "notification.broadcast", "notification", None, title=body.title, team_id=body.team_id,
+          recipients=len(recipients))
+    db.commit()
+    return {"sent": len(recipients)}
 
 
 # ---------------------------------------------------------------- audit

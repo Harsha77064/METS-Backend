@@ -137,3 +137,22 @@ def test_validation_errors_have_readable_detail(client, org):
     r = client.post("/api/v1/auth/login", json={"password": PASSWORD})
     assert r.status_code == 422
     assert isinstance(r.json()["detail"], str) and r.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_admin_broadcast_reaches_staff(client, org):
+    admin = admin_login(client)
+    r = client.post("/api/v1/admin/notifications/broadcast", headers=admin,
+                    json={"title": "Team meeting at 10", "team_id": org["team_a"]})
+    assert r.status_code == 201 and r.json()["sent"] == 3  # lead_a, exec_a1, exec_a2
+    r = client.post("/api/v1/admin/notifications/broadcast", headers=admin, json={"title": "Holiday on Friday"})
+    assert r.json()["sent"] == 5
+    inbox = client.get("/api/v1/notifications", headers=mobile_login(client, "EX-b")).json()
+    assert [n["title"] for n in inbox["items"]] == ["Holiday on Friday"]
+    logs = client.get("/api/v1/admin/audit-logs?entity=notification", headers=admin).json()["items"]
+    assert logs[0]["detail"]["title"] == "Holiday on Friday"
+
+
+def test_admin_settings_are_read_only_values(client, org):
+    r = client.get("/api/v1/admin/settings", headers=admin_login(client))
+    assert r.status_code == 200 and r.json()["timezone"] == "Asia/Kolkata"
+    assert client.get("/api/v1/admin/settings", headers=mobile_login(client, "EX-b")).status_code == 403

@@ -253,3 +253,9 @@ class PayrollAdjustIn(Body):
 class PayrollPayIn(Body):
     payment_ref: str = Field(min_length=1, max_length=80)
     paid_on: date | None = None
+
+
+class BroadcastIn(Body):
+    title: str = Field(min_length=1, max_length=200)
+    body: str | None = Field(default=None, max_length=2000)
+    team_id: int | None = None  # None sends to every active employee
