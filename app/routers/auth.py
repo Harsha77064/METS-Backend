@@ -122,6 +122,7 @@ def me(user: CurrentUser, db: DB):
     out["teams"] = [{"id": t.id, "name": t.name,
                      "headcount": sum(1 for m in t.members if m.status == "active" and m.id != user.id)} for t in teams]
     out["team_lead_code"] = user.code if user.role == "team_lead" else None
+    out["role_code"] = user.role  # "role" is the display label; apps route on this
     out["display_name"] = user.name
     out["timezone"] = settings.timezone
     return out
