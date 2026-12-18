@@ -21,6 +21,20 @@ from .targets import achievement_pct
 LOCKED = ("approved", "paid")
 
 
+def add_standard_components(db: Session) -> int:
+    """Give a new database the usual parts of a salary. Payroll pays the
+    attendance bonus and the incentive slabs only through a component, so
+    without these they are never paid. Amounts start at 0 for the admin to set.
+    Does nothing when there are components already. Caller commits."""
+    if db.scalar(select(SalaryComponent.id).limit(1)):
+        return 0
+    rows = [SalaryComponent(name="Basic pay", kind="earning", calculation="base"),
+            SalaryComponent(name="Attendance bonus", kind="earning", calculation="attendance_threshold", amount=0, threshold=90),
+            SalaryComponent(name="Performance incentive", kind="earning", calculation="achievement_slab")]
+    db.add_all(rows)
+    return len(rows)
+
+
 def _slab(rules: list[IncentiveRule], achievement: float, attendance: float) -> int:
     for rule in sorted(rules, key=lambda r: r.min_achievement, reverse=True):
         upper_ok = rule.max_achievement is None or achievement < rule.max_achievement + 1

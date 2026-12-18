@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     cors_origin_regex: str = r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
 
+    # false = password-only sign-in and GPS-only check-in, with no selfies.
+    face_check_enabled: bool = True
     face_provider: str = "stub"
 
 

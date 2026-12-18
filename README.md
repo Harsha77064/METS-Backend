@@ -34,12 +34,14 @@ You need Python 3.12 or later and PostgreSQL (any recent version).
    .venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
 
-4. Create the tables, then load the demo data:
+4. Create the tables, then your admin account (it asks for the password):
 
    ```powershell
    .venv\Scripts\alembic upgrade head
-   .venv\Scripts\python -m app.seed
+   .venv\Scripts\python -m app.create_admin
    ```
+
+   Add everyone else from the dashboard: Teams, then Employees. To explore with made-up data instead, use a separate database and run `.venv\Scripts\python -m app.seed` in place of `app.create_admin`.
 
 5. Start the server:
 
@@ -49,7 +51,7 @@ You need Python 3.12 or later and PostgreSQL (any recent version).
 
 ### Demo logins
 
-These are test values made by `app.seed`. Change or remove them before real use.
+These are test values made by `app.seed`; they do not exist in a database set up with `app.create_admin`. Change or remove them before real use.
 
 | App | Login | Password |
 | --- | --- | --- |
@@ -70,7 +72,7 @@ Android blocks plain `http` by default except on the emulator's `10.0.2.2`. For 
 ## How it works
 
 - **Sign-in (mobile apps):** `POST /auth/login` checks the password and returns a 5-minute `login_token`. `POST /auth/face` with that token and a selfie returns the `access_token` (12 hours) and a `refresh_token` (30 days, renewed with `POST /auth/refresh`). Admins use `POST /auth/admin/login` (password only). `POST /auth/logout` ends the session on the server.
-- **Face check:** every selfie is stored, and the check currently always matches. To use a real provider (AWS Rekognition, Azure Face, …), replace `verify_face()` in `app/face.py`. Admins can upload reference photos with `POST /admin/employees/{id}/face-enrollment`.
+- **Face check:** `FACE_CHECK_ENABLED=false` in `.env` switches it off: sign-in needs only the password and check-in only GPS, and the app stops asking for selfies (restart the server; no new app is needed). When it is on, every selfie is stored, and the check currently always matches. To use a real provider (AWS Rekognition, Azure Face, …), replace `verify_face()` in `app/face.py`. Admins can upload reference photos with `POST /admin/employees/{id}/face-enrollment`.
 - **Attendance:** the server sets the official check-in time, decides "late" from the team's shift start, rejects GPS readings older than 2 minutes or less accurate than 100 m, and allows only one open shift per employee (a database rule). Monthly views count working days (the team's work days minus holidays) without a check-in as absent.
 - **Visits:** `draft → pending → approved / correction / rejected / escalated`. Executives' visits go to their Team Lead and a lead's own visits go to Admin. Nobody can approve their own visit. Visits with a weak or old GPS reading are flagged, and a lead must escalate those to Admin instead of approving. Review actions need the visit's `version`, so two people can't overwrite each other's decision. Every change is kept in the visit's history.
 - **Targets:** actual figures are always calculated from approved visits (count, order value, new outlets, collections) and attendance, so an approval counts exactly once.

@@ -119,13 +119,24 @@ def _check_refs(db, team_id: int | None, structure_id: int | None) -> None:
         _get(db, SalaryStructure, structure_id, "Salary structure")
 
 
+def _lead_empty_team(db, emp: Employee) -> None:
+    """A Team Lead put into a team that has no lead becomes its lead."""
+    if emp.role == "team_lead" and emp.status == "active" and emp.team_id:
+        team = db.get(Team, emp.team_id)
+        if team.lead_id is None:
+            team.lead_id = emp.id
+
+
 @router.post("/employees", status_code=201)
 def create_employee(body: EmployeeCreate, user: AdminUser, db: DB):
     _check_refs(db, body.team_id, body.salary_structure_id)
     data = body.model_dump(exclude={"password"})
+    # Days before joining are not counted as absent, so there must be a date.
+    data["joined_on"] = data["joined_on"] or today_local()
     emp = Employee(**data, password_hash=hash_password(body.password))
     db.add(emp)
     _commit(db, "An employee with this code or email already exists.")
+    _lead_empty_team(db, emp)
     audit(db, user, "employee.create", "employee", emp.id, code=emp.code)
     db.commit()
     return employee_admin(emp)
@@ -144,6 +155,8 @@ def update_employee(employee_id: int, body: EmployeeUpdate, user: AdminUser, db:
     for k, v in changes.items():
         setattr(emp, k, v)
     _commit(db, "An employee with this email already exists.")
+    if "team_id" in changes or "role" in changes:
+        _lead_empty_team(db, emp)
     audit(db, user, "employee.update", "employee", emp.id, fields=sorted(changes))
     db.commit()
     return employee_admin(emp)
@@ -563,6 +576,7 @@ def server_settings():
     """Read-only: the rules this server enforces. They are changed in the backend's .env file."""
     return {
         "timezone": settings.timezone,
+        "face_check_enabled": settings.face_check_enabled,
         "face_provider": settings.face_provider,
         "gps_max_age_seconds": settings.gps_max_age_seconds,
         "gps_max_accuracy_m": settings.gps_max_accuracy_m,

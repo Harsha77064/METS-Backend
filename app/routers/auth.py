@@ -44,16 +44,17 @@ def login(body: LoginIn, db: DB):
     db.commit()
     token = make_token({"typ": "login", "sub": str(emp.id), "cid": challenge.id}, lifetime)
     return {"login_token": token, "challenge_id": challenge.id, "challenge_token": token,
-            "expires_at": iso(challenge.expires_at), "role": emp.role}
+            "expires_at": iso(challenge.expires_at), "role": emp.role,
+            "face_check_required": settings.face_check_enabled}
 
 
-@router.post("/face", summary="Step 2 for the mobile apps: selfie")
+@router.post("/face", summary="Step 2 for the mobile apps: selfie (none when the face check is off)")
 @router.post("/face/verify", include_in_schema=False)
 def face(db: DB, login_token: str | None = Form(None), challenge_token: str | None = Form(None),
          selfie: UploadFile | None = File(None), capture: UploadFile | None = File(None)):
     token = login_token or challenge_token
     image = selfie or capture
-    if not token or image is None:
+    if not token or (image is None and settings.face_check_enabled):
         raise ApiError(422, "VALIDATION_ERROR", "Send login_token and a selfie.")
     claims = read_token(token, "login")
     challenge = db.get(FaceChallenge, claims.get("cid"))
@@ -64,11 +65,12 @@ def face(db: DB, login_token: str | None = Form(None), challenge_token: str | No
     if as_utc(challenge.expires_at) < now_utc():
         raise ApiError(401, "CHALLENGE_EXPIRED", "Please enter your password again.")
     emp = db.get(Employee, challenge.employee_id)
-    data, ext = read_image(image)
-    result = verify_face(db, emp, data, ext, "login")
-    if not result.matched:
-        db.commit()
-        return {"matched": False, "retryable": True}
+    if settings.face_check_enabled:
+        data, ext = read_image(image)
+        result = verify_face(db, emp, data, ext, "login")
+        if not result.matched:
+            db.commit()
+            return {"matched": False, "retryable": True}
     challenge.used_at = now_utc()
     tokens = start_session(db, emp)
     audit(db, emp, "auth.login", "employee", emp.id)

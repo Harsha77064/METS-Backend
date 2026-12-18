@@ -10,6 +10,7 @@ import pytest
 
 TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://postgres@127.0.0.1:55432/mets_test")
 os.environ["DATABASE_URL"] = TEST_DB
+os.environ["FACE_CHECK_ENABLED"] = "true"  # whatever this machine's .env says
 os.environ.setdefault("UPLOAD_DIR", tempfile.mkdtemp(prefix="mets-test-uploads-"))
 
 from fastapi.testclient import TestClient  # noqa: E402

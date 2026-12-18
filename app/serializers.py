@@ -4,6 +4,7 @@ BACKEND_HANDOVER.md (Executive app) and README-backend-handoff.md (Team Lead).""
 from fastapi import Request
 from sqlalchemy.orm import Session
 
+from .config import settings
 from .models import ROLE_LABELS, Employee, PayrollLine, Shift, Visit
 from .services.attendance import DayStatus, worked_seconds
 from .services.visits import FLAG_LABELS, PURPOSES, allowed_actions
@@ -41,6 +42,7 @@ def employee_me(e: Employee) -> dict:
         "shift_start": team.shift_start if team else "09:30",
         "shift_end": team.shift_end if team else "18:30",
         "team": {"id": team.id, "name": team.name} if team else None,
+        "face_check_required": settings.face_check_enabled,
     }
 
 

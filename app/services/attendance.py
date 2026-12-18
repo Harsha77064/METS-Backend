@@ -39,7 +39,8 @@ def shift_on(db: Session, employee_id: int, day: date) -> Shift | None:
     return db.scalar(select(Shift).where(Shift.employee_id == employee_id, Shift.work_date == day))
 
 
-def check_in(db: Session, employee: Employee, geo: GeoIn, selfie: bytes, ext: str) -> Shift:
+def check_in(db: Session, employee: Employee, geo: GeoIn, selfie: tuple[bytes, str] | None) -> Shift:
+    """`selfie` is None when the face check is switched off."""
     check_geo(geo)
     if open_shift(db, employee.id):
         raise ApiError(409, "ACTIVE_SHIFT_EXISTS", "You are already checked in.")
@@ -47,10 +48,13 @@ def check_in(db: Session, employee: Employee, geo: GeoIn, selfie: bytes, ext: st
     if shift_on(db, employee.id, today):
         raise ApiError(409, "ALREADY_CHECKED_IN", "You have already checked in and out today.")
 
-    face = verify_face(db, employee, selfie, ext, "attendance_check_in")
-    if not face.matched:
-        db.commit()  # keep the failed capture for review
-        raise ApiError(422, "FACE_NOT_MATCHED", "Your face did not match. Please try again.")
+    capture_id = None
+    if selfie is not None:
+        face = verify_face(db, employee, selfie[0], selfie[1], "attendance_check_in")
+        if not face.matched:
+            db.commit()  # keep the failed capture for review
+            raise ApiError(422, "FACE_NOT_MATCHED", "Your face did not match. Please try again.")
+        capture_id = face.capture.id
 
     now = now_utc()
     shift_start = parse_hhmm(employee.team.shift_start if employee.team else "09:30")
@@ -63,7 +67,7 @@ def check_in(db: Session, employee: Employee, geo: GeoIn, selfie: bytes, ext: st
         check_in_lon=geo.longitude,
         check_in_accuracy_m=geo.accuracy_m,
         check_in_place=geo.place,
-        check_in_capture_id=face.capture.id,
+        check_in_capture_id=capture_id,
     )
     db.add(shift)
     try:

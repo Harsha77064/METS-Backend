@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from ..config import settings
 from ..errors import ApiError, not_found
 from ..models import AttendanceException, Employee, FaceCapture, LeaveRequest, LocationPoint, Notification, PayrollLine, \
     Visit, VisitPhoto
@@ -107,10 +108,11 @@ def check_in(user: FieldUser, db: DB, data: str = Form(...), selfie: UploadFile 
              capture: UploadFile | None = File(None)):
     body = parse_data(data, CheckInData)
     image = selfie or capture
-    if image is None:
+    if not settings.face_check_enabled:
+        image = None
+    elif image is None:
         raise ApiError(422, "VALIDATION_ERROR", "A selfie is required to check in.")
-    raw, ext = read_image(image)
-    att.check_in(db, user, body.geo, raw, ext)
+    att.check_in(db, user, body.geo, read_image(image) if image else None)
     today = today_local()
     return attendance_day(att.day_statuses(db, user, today, today)[0])
 
@@ -124,7 +126,7 @@ async def check_out(request: Request, user: FieldUser, db: DB):
         form = await request.form()
         body = parse_data(form.get("data"), CheckOutData)
         image = form.get("selfie") or form.get("capture")
-        if image is not None and hasattr(image, "file"):
+        if settings.face_check_enabled and image is not None and hasattr(image, "file"):
             selfie = read_image(image)
     else:
         raw = await request.body()
